@@ -20,6 +20,7 @@ export function openSettings(parent: HTMLElement, onClose: () => void) {
       ${check('invertY', 'Invert mouse Y', s.invertY)}
       ${slider('fov', 'Field of view (horizontal)', s.fov, 70, 120, 1, x => x + '°')}
       ${check('showFps', 'Show FPS / ping', s.showFps)}
+      ${check('viewBob', 'View bob & strafe tilt', s.viewBob)}
       <div class="set-row"><span>Touch controls</span><div class="seg">${['auto', 'on', 'off'].map(q => `<button class="btn small ${s.touchControls === q ? 'primary' : ''}" data-tc="${q}">${q.toUpperCase()}</button>`).join('')}</div></div>
       ${slider('touchSensitivity', 'Touch look sensitivity', s.touchSensitivity, 0.2, 3, 0.05, x => x.toFixed(2))}
       ${check('aimAssist', 'Touch aim assist (light)', s.aimAssist)}

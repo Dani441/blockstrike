@@ -10,6 +10,7 @@ import { net } from '../net';
 import { settings, keyLabel } from '../settings';
 import { agentPortrait } from '../game/models';
 import { audio } from '../game/audio';
+import { Markers } from './markers';
 import type { ClientGame } from '../game/client-game';
 
 const $ = <T extends HTMLElement = HTMLElement>(root: ParentNode, sel: string) => root.querySelector(sel) as T;
@@ -40,6 +41,11 @@ export class Hud {
   isHost = () => false;
   private spectating: string | null = null;
   private announceTimer = 0;
+  markers: Markers;
+  roundResults: boolean[] = [];
+  useAvailable = false;
+  quietUntil = 0;
+  private lastObj = '';
 
   constructor(container: HTMLElement, onLeave: () => void, onSettings: () => void) {
     this.onLeave = onLeave; this.onSettings = onSettings;
@@ -53,6 +59,8 @@ export class Hud {
         </div>
         <div class="team-icons right"></div>
       </div>
+      <div class="objective"><span class="obj-tag"></span><span class="obj-text"></span></div>
+      <div class="round-pips"></div>
       <div class="minimap-wrap"><canvas class="minimap" width="250" height="230"></canvas><div class="callout"></div></div>
       <div class="killfeed"></div>
       <div class="crosshair"></div>
@@ -61,7 +69,7 @@ export class Hud {
       <div class="announce"><div class="a-title"></div><div class="a-sub"></div></div>
       <div class="kill-banner"></div>
       <div class="prompt" style="display:none"></div>
-      <div class="progress" style="display:none"><div class="progress-label"></div><div class="progress-bar"><div class="progress-fill"></div></div></div>
+      <div class="progress" style="display:none"><svg viewBox="0 0 100 100"><circle class="pr-bg" cx="50" cy="50" r="42"/><circle class="pr-fg" cx="50" cy="50" r="42"/><circle class="pr-half" cx="50" cy="50" r="42"/></svg><div class="progress-label"></div><div class="progress-time"></div></div>
       <div class="status-list"></div>
       <div class="spike-carrier" style="display:none">◆ YOU HAVE THE SPIKE</div>
       <div class="hud-bottom">
@@ -73,7 +81,7 @@ export class Hud {
       <div class="toast-wrap"></div>
       <div class="fps"></div>
       <div class="spectating" style="display:none"></div>
-      <div class="blind"></div><div class="dmgflash"></div><div class="smoke-ov"></div><div class="tp-flash"></div>
+      <div class="vignette"></div><div class="blind"></div><div class="dmgflash"></div><div class="smoke-ov"></div><div class="tp-flash"></div>
       <div class="scope" style="display:none"><div class="scope-ring"></div><div class="scope-h"></div><div class="scope-v"></div></div>
       <div class="death-screen" style="display:none"></div>
       <div class="buy-menu" style="display:none"></div>
@@ -81,7 +89,8 @@ export class Hud {
       <div class="pause" style="display:none"></div>
       <div class="postmatch" style="display:none"></div>
     </div>`);
-    container.appendChild(this.root);
+ container.appendChild(this.root);
+    this.markers = new Markers(this.root);
     this.mm = $(this.root, '.minimap') as HTMLCanvasElement;
     this.mmCtx = this.mm.getContext('2d')!;
     this.mmStatic = this.buildMinimapStatic();
@@ -180,6 +189,14 @@ export class Hud {
       const [x, y] = this.toMM(rv.x, rv.z);
       g.strokeStyle = '#ff4b4b'; g.lineWidth = 2; g.beginPath(); g.arc(x, y, 5 + Math.sin(now * 10) * 1.5, 0, 7); g.stroke(); g.lineWidth = 1;
     }
+    this.mmPings = this.mmPings.filter(p => p.until > now);
+    for (const p of this.mmPings) {
+      const [x, y] = this.toMM(p.x, p.z);
+      g.strokeStyle = p.kind === 'enemy' ? '#ff4b4b' : '#3dc9ff'; g.lineWidth = 2;
+      const k = (now * 2) % 1;
+      g.beginPath(); g.arc(x, y, 3 + k * 9, 0, 7); g.globalAlpha = 1 - k; g.stroke(); g.globalAlpha = 1;
+      g.fillStyle = g.strokeStyle; g.beginPath(); g.arc(x, y, 3, 0, 7); g.fill(); g.lineWidth = 1;
+    }
     if (me && me.a) drawP(gm.ms.x, gm.ms.z, gm.yaw, '#f4d03f', true, true);
     if (this.sweepUntil > now) {
       const k = 1 - (this.sweepUntil - now) / 1.2;
@@ -232,7 +249,7 @@ export class Hud {
     // spike carrier / prompts / progress
     const sp = r.spike;
     const carrying = sp.carrier === gm.myId && sp.state === 'carried';
-    $(R, '.spike-carrier').style.display = carrying && me.a ? '' : 'none';
+    $(R, '.spike-carrier').style.display = 'none';
     let prompt = '';
     const useKey = keyLabel(settings.keys.use);
     const inSite = SITES.find(s => gm.ms.x >= s.minX && gm.ms.x <= s.maxX && gm.ms.z >= s.minZ && gm.ms.z <= s.maxZ);
@@ -242,14 +259,47 @@ export class Hud {
       for (const e of gm.ents) if (e.k === 'weapon' && Math.hypot(gm.ms.x - e.x, gm.ms.z - e.z) < 1.6) { prompt = `Press <b>${useKey}</b> to pick up ${WEAPONS[e.w!]?.name ?? ''}`; break; }
       if (r.phase === 'buy' && !gm.practice && !this.buyOpen && you.canBuy) prompt = prompt || `Press <b>${keyLabel(settings.keys.buy)}</b> to open the buy menu`;
     }
-    const pe = $(R, '.prompt'); pe.innerHTML = prompt; pe.style.display = prompt ? '' : 'none';
+    this.useAvailable = !!prompt && prompt.includes(useKey) && !prompt.includes('buy menu');
+    const pe = $(R, '.prompt'); pe.innerHTML = prompt; pe.style.display = prompt && !(me.f & (PF.PLANTING | PF.DEFUSING)) ? '' : 'none';
+    // radial plant / defuse progress
     const prog = $(R, '.progress');
-    let pv = 0, label = '';
-    if (sp.plantP > 0) { pv = sp.plantP; label = 'PLANTING'; }
-    if (sp.defuseP > 0) { pv = sp.defuseP; label = 'DEFUSING'; }
-    const showProg = pv > 0 && (me.f & (PF.PLANTING | PF.DEFUSING) || myTeam === Team.Attack && label === 'DEFUSING' && false);
+    let pv = 0, label = '', total = 0;
+    if (sp.plantP > 0) { pv = sp.plantP; label = 'PLANTING'; total = 4; }
+    if (sp.defuseP > 0) { pv = sp.defuseP; label = 'DEFUSING'; total = 7; }
+    const showProg = pv > 0 && !!(me.f & (PF.PLANTING | PF.DEFUSING));
     prog.style.display = showProg ? '' : 'none';
-    if (showProg) { ($(prog, '.progress-fill') as HTMLElement).style.width = `${Math.min(100, pv * 100)}%`; $(prog, '.progress-label').textContent = label; }
+    if (showProg) {
+      const C = 2 * Math.PI * 42;
+      const fg = prog.querySelector('.pr-fg') as SVGCircleElement;
+      fg.style.strokeDasharray = `${C}`; fg.style.strokeDashoffset = `${C * (1 - Math.min(1, pv))}`;
+      (prog.querySelector('.pr-half') as SVGCircleElement).style.display = label === 'DEFUSING' ? '' : 'none';
+      prog.classList.toggle('defuse', label === 'DEFUSING');
+      $(prog, '.progress-label').textContent = label;
+      $(prog, '.progress-time').textContent = `${Math.max(0, total * (1 - pv)).toFixed(1)}s`;
+    }
+    // objective line (what should I be doing right now?)
+    let tag = '', text = '', cls = '';
+    const dropped = sp.state === 'dropped';
+    if (gm.practice) { tag = 'PRACTICE'; text = 'Explore Bind · Esc for practice tools'; }
+    else if (r.phase === 'buy') { tag = 'BUY'; text = you.canBuy ? `Buy weapons & shields (${keyLabel(settings.keys.buy)}) — round starts in ${t}s` : 'Round starting…'; }
+    else if (r.phase === 'live') {
+      if (myTeam === Team.Attack) {
+        tag = 'ATTACK'; cls = 'atk';
+        text = carrying ? 'You have the spike — plant it on A or B' : dropped ? 'The spike was dropped — pick it up' : 'Escort the spike carrier and take a site';
+      } else { tag = 'DEFEND'; cls = 'def'; text = 'Hold the sites — stop the spike plant'; }
+    } else if (r.phase === 'planted') {
+      if (myTeam === Team.Attack) { tag = 'POST-PLANT'; cls = 'atk'; text = `Protect the spike on ${sp.site} until it detonates`; }
+      else { tag = 'RETAKE'; cls = 'def urgent'; text = `Defuse the spike on ${sp.site}! (hold ${useKey}, 7s)`; }
+    } else if (r.phase === 'end') { tag = 'ROUND OVER'; text = `Next round in ${t}s`; }
+    const objKey = tag + text + cls;
+    if (objKey !== this.lastObj) {
+      this.lastObj = objKey;
+      const ob = $(R, '.objective');
+      ob.className = 'objective ' + cls;
+      $(ob, '.obj-tag').textContent = tag;
+      $(ob, '.obj-text').textContent = text;
+    }
+    this.markers.update(gm, gm.camera);
     // overlays
     const now = performance.now() / 1000;
     const blindK = Math.max(0, (this.flashUntil - now) / this.flashDur);
@@ -321,6 +371,12 @@ export class Hud {
   }
 
   // ---------------------------------------------------------------- events
+  addRoundResult(won: boolean) {
+    this.roundResults.push(won);
+    const el = $(this.root, '.round-pips');
+    el.innerHTML = this.roundResults.slice(-24).map(w => `<i class="${w ? 'w' : 'l'}"></i>`).join('');
+  }
+
   announce(title: string, sub: string, color: string, dur = 2.5) {
     const el = $(this.root, '.announce');
     $(el, '.a-title').textContent = title; ($(el, '.a-title') as HTMLElement).style.color = color;
@@ -349,6 +405,8 @@ export class Hud {
   flash(d: number) { this.flashUntil = performance.now() / 1000 + d; this.flashDur = d; }
   teleportFlash() { const el = $(this.root, '.tp-flash'); el.classList.remove('go'); void el.offsetWidth; el.classList.add('go'); }
   reveal(id: number, x: number, z: number, d: number) { this.reveals.set(id, { x, z, until: performance.now() / 1000 + d }); }
+  private mmPings: { x: number; z: number; kind: string; until: number }[] = [];
+  minimapPing(x: number, z: number, kind: string) { this.mmPings.push({ x, z, kind, until: performance.now() / 1000 + 4.5 }); }
   sweep() { this.sweepUntil = performance.now() / 1000 + 1.2; }
   status(text: string, d: number, color: string) {
     const el = h(`<div class="status" style="border-color:${color};color:${color}">${esc(text)}</div>`);
@@ -462,12 +520,39 @@ export class Hud {
     const loadout = `<div class="bm-load"><div>PRIMARY <b>${you.slots.primary ? WEAPONS[you.slots.primary].name : '—'}</b></div><div>SIDEARM <b>${you.slots.secondary ? WEAPONS[you.slots.secondary].name : '—'}</b></div><div>SHIELD <b>${you.shieldType === 2 ? 'Heavy' : you.shieldType === 1 ? 'Light' : '—'}</b></div></div>`;
     const el = $(this.root, '.buy-menu');
     el.innerHTML = `<div class="bm-head"><div class="bm-title">BUY MENU</div><div class="bm-credits">¤ ${cr}</div><div class="bm-hint">Left-click buy · Right-click / long-press sell (this round) · ${keyLabel(settings.keys.buy)}/Esc close</div><button class="btn small bm-close" data-close>CLOSE ✕</button></div>
+      <div class="bm-quick"><span>QUICK BUY</span>
+        <button class="btn small${cr >= 3900 ? ' primary' : ''}" data-quick="full">FULL · rifle + heavy shield</button>
+        <button class="btn small" data-quick="half">HALF · SMG/marshal + light</button>
+        <button class="btn small" data-quick="eco">ECO · pistol + abilities</button>
+        <button class="btn small" data-quick="rebuy">REBUY LAST</button></div>
       <div class="bm-grid">${cats}<div class="bm-col"><div class="bm-cat">⛨ SHIELDS</div>${shield('light')}${shield('heavy')}<div class="bm-cat" style="margin-top:14px">✦ ABILITIES</div>${abil}${loadout}</div></div>`;
     if (!el.dataset.bound) {
       el.dataset.bound = '1';
-      el.addEventListener('click', (e) => { if ((e.target as HTMLElement).closest('[data-close]')) { this.toggleBuy(false); if (this.game) { this.game.uiBlocking = false; this.game.lock(); } return; } const n = (e.target as HTMLElement).closest<HTMLElement>('[data-item]'); if (n?.dataset.item) net.send({ t: 'buy', item: n.dataset.item }); });
+      el.addEventListener('click', (e) => { const q = (e.target as HTMLElement).closest<HTMLElement>('[data-quick]'); if (q) { this.quickBuy(q.dataset.quick!); return; } if ((e.target as HTMLElement).closest('[data-close]')) { this.toggleBuy(false); if (this.game) { this.game.uiBlocking = false; this.game.lock(); } return; } const n = (e.target as HTMLElement).closest<HTMLElement>('[data-item]'); if (n?.dataset.item) net.send({ t: 'buy', item: n.dataset.item }); });
       el.addEventListener('contextmenu', (e) => { e.preventDefault(); const n = (e.target as HTMLElement).closest<HTMLElement>('[data-item]'); if (n?.dataset.item) net.send({ t: 'sell', item: n.dataset.item }); });
     }
+  }
+
+  /** Sends a sequence of buys (server validates each one). */
+  quickBuy(kind: string) {
+    const gm = this.game; if (!gm?.you || !gm.me) return;
+    const cr = gm.you.credits;
+    const fav = localStorage.getItem('bs.favRifle') || 'vandal';
+    let items: string[] = [];
+    const abilities = ['ab:C', 'ab:Q', 'ab:C', 'ab:Q'];
+    if (kind === 'full') items = [cr >= 5700 && fav === 'operator' ? 'operator' : fav === 'operator' ? 'vandal' : fav, 'heavy', ...abilities];
+    if (kind === 'half') items = [cr >= 2050 + 400 ? 'spectre' : cr >= 1350 ? 'marshal' : 'stinger', 'light', 'ab:C'];
+    if (kind === 'eco') items = [cr >= 1300 ? 'sheriff' : cr >= 500 ? 'ghost' : '', ...abilities].filter(Boolean);
+    if (kind === 'rebuy') { try { items = JSON.parse(localStorage.getItem('bs.lastBuy') || '[]'); } catch { items = []; } }
+    this.quietUntil = performance.now() + 1500; // don't spam "not enough credits" for optional extras
+    items.forEach((it, i) => setTimeout(() => net.send({ t: 'buy', item: it }), i * 40));
+  }
+  /** Remember what was bought this round for REBUY. */
+  rememberBuys(items: string[]) {
+    if (!items.length) return;
+    localStorage.setItem('bs.lastBuy', JSON.stringify(items));
+    const rifle = items.find(i => ['vandal', 'phantom', 'operator', 'guardian', 'bulldog'].includes(i));
+    if (rifle) localStorage.setItem('bs.favRifle', rifle);
   }
 
   // ---------------------------------------------------------------- scoreboard

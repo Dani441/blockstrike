@@ -18,13 +18,14 @@ On every push to `main`:
 - **Deploy client to GitHub Pages** publishes the game to `https://<your-username>.github.io/<repo>/`.
 
 ## 2. Create the Render server
-1. On render.com, choose **New → Blueprint** and pick the repo. Render reads `render.yaml` and creates a free web service called `blockstrike`.
+1. Open **https://render.com/deploy?repo=https://github.com/Dani441/blockstrike** (or on render.com choose **New → Blueprint** and pick the repo). Render reads `render.yaml` and creates a free web service called `blockstrike`.
 2. Wait for the first deploy to finish, then open `https://<service>.onrender.com/health`. It should show `{"ok":true,…}`.
 3. Your server's WebSocket address is `wss://<service>.onrender.com/ws`.
 
 Render auto-deploys every push to `main`, so the server and the Pages client stay in step.
 
-## 3. Connect the client to the server (pick ONE)
+## 3. Connect the client to the server
+`client/public/config.js` already points GitHub Pages at `wss://blockstrike.onrender.com/ws`. If Render named your service differently (e.g. `blockstrike-ab12`), change `RENDER_SERVER` in that file. Alternatives:
 - **A, simplest:** edit `client/public/config.js` on GitHub and set
   `window.BLOCKSTRIKE_SERVER = 'wss://<service>.onrender.com/ws';`
   then commit. Pages redeploys automatically.

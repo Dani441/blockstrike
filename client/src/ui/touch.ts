@@ -29,7 +29,8 @@ export class TouchControls {
       <div class="t-stick"><div class="t-knob"></div></div>
       ${btn('fire', '◎')}${btn('fire2', '◎')}${btn('ads', 'AIM')}${btn('jump', '⤒')}${btn('crouch', '⤓')}
       ${btn('reload', '↻')}${btn('use', 'E')}
-      <div class="t-top">${btn('buy', 'BUY')}${btn('score', 'TAB')}${btn('drop', 'DROP')}${btn('walk', 'WALK')}${btn('pause', 'II')}</div>
+      ${btn('ping', '▼')}
+      <div class="t-top">${btn('buy', 'BUY')}${btn('score', 'SCORES')}${btn('pause', 'II')}</div>
       <div class="t-rotate">Rotate your device to landscape ↻</div>`;
     container.appendChild(this.root);
     this.stick = this.root.querySelector('.t-stick')!;
@@ -46,6 +47,15 @@ export class TouchControls {
     const g = this.game;
     const active = g.locked && !g.hud.buyOpen && !g.hud.postOpen;
     this.root.classList.toggle('inactive', !active);
+    // contextual buttons: only show what's useful right now
+    const r = g.round;
+    const useBtn = this.root.querySelector('[data-b="use"]') as HTMLElement;
+    useBtn.style.display = g.hud.useAvailable || (g.me && g.me.f & 3) || g.keys.has(settings.keys.use) ? '' : 'none';
+    (this.root.querySelector('[data-b="buy"]') as HTMLElement).style.display = g.you?.canBuy ? '' : 'none';
+    const w = g.heldId();
+    (this.root.querySelector('[data-b="ads"]') as HTMLElement).style.display = w === 'knife' ? 'none' : '';
+    (this.root.querySelector('[data-b="reload"]') as HTMLElement).style.display = w === 'knife' || g.cur === 'ult' ? 'none' : '';
+    void r;
   }
 
   destroy() {
@@ -104,6 +114,7 @@ export class TouchControls {
           case 'buy': this.press(this.K().buy); break;
           case 'score': g.hud.showScoreboard(true); break;
           case 'pause': g.unlock(); g.hud.showPause(true); break;
+          case 'ping': g.sendPing(); break;
         }
         this.btnTouches.set(t.identifier, el!);
         continue;

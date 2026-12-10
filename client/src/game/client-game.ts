@@ -14,7 +14,11 @@ import { net } from '../net';
 import { settings } from '../settings';
 import { buildWorld, type WorldView } from './world';
 import { Effects, EntityVisuals } from './effects';
-import { buildCharacter, buildWeapon, setCharacterWeapon, animateCharacter, type CharacterRig } from './models';
+import { buildCharacter, buildWeapon, setCharacterWeapon, animateCharacter, setOutline, type CharacterRig } from './models';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { audio } from './audio';
 import type { Hud } from '../ui/hud';
 import { TouchControls, isTouchDevice } from '../ui/touch';
@@ -106,6 +110,8 @@ export class ClientGame {
   clock = new THREE.Clock();
   t = 0;
   scopeOverlay = false;
+  composer: EffectComposer | null = null;
+  buyPhaseItems: string[] = [];
   insideSmoke = 0;
   hud: Hud;
   onExit: () => void;
@@ -113,6 +119,8 @@ export class ClientGame {
   spikeTicking = false;
   lastPhase = '';
   pendingTeleportYaw: number | null = null;
+  // camera feel
+  camY: number | null = null; camDip = 0; bobT = 0; camRoll = 0; fovKick = 0;
 
   constructor(private container: HTMLElement, hud: Hud, start: Extract<S2C, { t: 'start' }>, onExit: () => void) {
     this.hud = hud;
@@ -134,6 +142,12 @@ export class ClientGame {
     this.camera = new THREE.PerspectiveCamera(this.hfovToV(settings.fov), window.innerWidth / window.innerHeight, 0.05, 600);
     this.vmCamera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.01, 10);
     this.world = buildWorld(this.scene, q, this.renderer);
+    if (q === 'high') {
+      this.composer = new EffectComposer(this.renderer);
+      this.composer.addPass(new RenderPass(this.scene, this.camera));
+      this.composer.addPass(new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.32, 0.5, 0.88));
+      this.composer.addPass(new OutputPass());
+    }
     this.fx = new Effects(this.scene, this.world.textures, q);
     this.entVis = new EntityVisuals(this.scene, this.world.textures, q);
     this.cw = new CollisionWorld(buildMap().boxes);
@@ -159,6 +173,7 @@ export class ClientGame {
 
   onResize = () => {
     this.renderer.setSize(window.innerWidth, window.innerHeight);
+    this.composer?.setSize(window.innerWidth, window.innerHeight);
     this.camera.aspect = this.vmCamera.aspect = window.innerWidth / window.innerHeight;
     this.camera.updateProjectionMatrix(); this.vmCamera.updateProjectionMatrix();
   };
@@ -201,6 +216,21 @@ export class ClientGame {
     try { const r = c.requestPointerLock({ unadjustedMovement: true }); if (r?.catch) r.catch(plain); } catch { plain(); }
   }
   unlock() { if (this.touchMode) { this.locked = false; this.mouseBtn = 0; this.touchMove.x = this.touchMove.z = 0; return; } if (document.pointerLockElement) document.exitPointerLock(); }
+
+  /** Mark the spot under the crosshair for teammates (enemy marker if aiming at a visible enemy). */
+  sendPing() {
+    if (!this.me?.a) return;
+    const eye = this.eyePos();
+    const d = dirFromAngles(this.yaw, this.pitch);
+    let kind: 'go' | 'enemy' = 'go';
+    let pt = { x: eye.x + d.x * 60, y: eye.y + d.y * 60, z: eye.z + d.z * 60 };
+    const hit = this.cw.raycast(eye, d, 80);
+    if (hit) pt = { x: eye.x + d.x * (hit.t - 0.2), y: eye.y + d.y * (hit.t - 0.2), z: eye.z + d.z * (hit.t - 0.2) };
+    const targets = [...this.players.values()].filter(r => r.last.a && r.last.tm !== this.me!.tm).map(r => ({ id: r.id, x: r.renderPos.x, y: r.renderPos.y, z: r.renderPos.z, h: playerHeight(r.renderCrouch) }));
+    const ph = rayHitPlayers(eye, d, hit ? hit.t : 80, targets, this.myId);
+    if (ph) { kind = 'enemy'; const r = this.players.get(ph.id)!; pt = { x: r.renderPos.x, y: r.renderPos.y + 1, z: r.renderPos.z }; }
+    net.send({ t: 'mark', ...pt, k: kind });
+  }
 
   touchLook(dx: number, dy: number) {
     if (!this.locked) return;
@@ -320,6 +350,7 @@ export class ClientGame {
     else if (code === K.abilityX) this.castLocal(4);
     else if (code === K.drop) this.oneShot.drop = true;
     else if (code === K.reload) this.startReloadLocal();
+    else if (code === K.ping || code === 'Mouse1') this.sendPing();
     else if (code === K.inspect) { this.inspectT = this.t; audio.play('inspect'); }
     if (code.startsWith('Mouse') && code !== 'Mouse0' && code !== 'Mouse2') this.keys.add(code);
   }
@@ -410,6 +441,7 @@ export class ClientGame {
       const t = ph ? ph.t : wt;
       const end = new THREE.Vector3(eye.x + d.x * t, eye.y + d.y * t, eye.z + d.z * t);
       if (!melee && Math.random() < (w.pellets ? 0.25 : 0.9)) this.fx.tracer(muzzle, end, wid === 'voltdarts' ? 0x5dade2 : 0xffe9a8);
+      if (ph) this.fx.spray(end.x, end.y, end.z, -d.x, -d.y, -d.z, ph.zone === 'head' ? 8 : 4, ph.zone === 'head' ? 0xffd166 : 0xff5a5a, 2.5, 0.05, 0.35);
       if (!ph && hit) {
         this.fx.spray(end.x, end.y, end.z, hit.nx, hit.ny, hit.nz, melee ? 3 : 5, IMPACT_COLORS[hit.box.mat] ?? 0xcccccc, 3, 0.05, 0.45);
         if (!melee) this.fx.decal(end.x, end.y, end.z, hit.nx, hit.ny, hit.nz);
@@ -516,7 +548,7 @@ export class ClientGame {
         if (settings.quality !== 'low') this.fx.burst(this.ms.x, this.ms.y + 0.05, this.ms.z, 2, 0xc8b08a, 0.8, 0.05, 0.4, 3, 0.4);
       }
       if (wasGround && !this.ms.onGround && this.ms.vy > 3) audio.play('jump');
-      if (!wasGround && this.ms.onGround && vyBefore < -4) { audio.play('land'); this.vmKick += 0.3; }
+      if (!wasGround && this.ms.onGround && vyBefore < -4) { audio.play('land'); this.vmKick += 0.3; this.camDip = Math.min(0.2, -vyBefore * 0.022); }
       // reload completion
       if (this.reloading && this.ptime >= this.reloadEnd) {
         this.reloading = false;
@@ -539,7 +571,7 @@ export class ClientGame {
     else if (m.t === 'ev') for (const ev of m.list) this.onEvent(ev);
     else if (m.t === 'start') { this.myId = m.you; }
     else if (m.t === 'end') { this.hud.showPostMatch(m, this.myId); this.unlock(); this.uiBlocking = true; }
-    else if (m.t === 'error') { this.hud.toast(m.msg); audio.play('error'); }
+    else if (m.t === 'error') { if (performance.now() > this.hud.quietUntil) { this.hud.toast(m.msg); audio.play('error'); } }
   }
 
   onSnap(m: Extract<S2C, { t: 'snap' }>) {
@@ -562,6 +594,8 @@ export class ClientGame {
       if (r.snaps.length > 30) r.snaps.shift();
       r.last = p;
       if (r.agent !== p.ag || !r.rig) this.rebuildRig(r, p);
+      const enemy = !!this.me && p.tm !== this.me.tm;
+      if (r.rig && (r as any).enemy !== enemy) { (r as any).enemy = enemy; setOutline(r.rig, enemy ? 0xff3348 : null); }
     }
     for (const [id, r] of this.players) if (!seen.has(id)) { if (r.rig) this.scene.remove(r.rig.root); if (r.tag) this.scene.remove(r.tag); this.players.delete(id); }
     // self reconciliation
@@ -585,6 +619,7 @@ export class ClientGame {
       const before = new THREE.Vector3(this.ms.x, this.ms.y, this.ms.z);
       this.ms.x = y.x; this.ms.y = y.y; this.ms.z = y.z; this.ms.vx = y.vx; this.ms.vy = y.vy; this.ms.vz = y.vz;
       this.ms.onGround = y.og; this.ms.crouch = y.c; this.ms.jumpHeld = y.jh;
+      this.ms.jumpBuf = (y as any).jb ?? 0; this.ms.coyote = (y as any).cy ?? 0; this.ms.landT = (y as any).lt ?? 0;
       this.ms.dashT = (y as any).dashT ?? 0; this.ms.dashX = (y as any).dashX ?? 0; this.ms.dashZ = (y as any).dashZ ?? 0;
       this.pending = this.pending.filter(f => f.seq > y.seq);
       for (const f of this.pending) this.simulateLocal(f, true);
@@ -594,6 +629,7 @@ export class ClientGame {
       else this.smoothOff.add(err);
       if (firstSnap) { this.yaw = this.me?.yaw ?? 0; this.pitch = 0; }
     }
+    if (this.round?.phase === 'buy' && this.you) this.buyPhaseItems = [...this.you.boughtItems];
     // round / phase transitions
     if (this.round && this.round.phase !== this.lastPhase) this.onPhase(this.lastPhase, this.round.phase);
   }
@@ -614,6 +650,11 @@ export class ClientGame {
       audio.stopSpikeTick(); this.spikeTicking = false;
       if (!this.practice) this.hud.announce(`ROUND ${this.round?.num}`, 'BUY PHASE', '#f4d03f');
       this.world.spawnBarriers.visible = !this.practice;
+    }
+    if (phase === 'live' && prev === 'buy') this.hud.rememberBuys(this.buyPhaseItems);
+    if (phase === 'live' && prev === 'buy' && this.me && !this.practice) {
+      const atk = this.me.tm === Team.Attack;
+      this.hud.announce(atk ? 'ATTACK' : 'DEFEND', atk ? (this.round?.spike.carrier === this.myId ? 'YOU CARRY THE SPIKE — PLANT ON A OR B' : 'PLANT THE SPIKE ON A OR B') : 'STOP THE SPIKE PLANT', atk ? '#ff5b5b' : '#3dc9ff', 2.5);
     }
     if (phase === 'live') { this.world.spawnBarriers.visible = false; if (prev === 'buy' && this.hud.buyOpen) { this.hud.toggleBuy(false); this.uiBlocking = false; this.lock(); } }
     if (phase === 'planted' && !this.spikeTicking) {
@@ -730,10 +771,11 @@ export class ClientGame {
           const won = ev.winner === myTeam;
           const reasonText: Record<string, string> = { elim: 'Team eliminated', time: 'Time expired', defuse: 'Spike defused', detonate: 'Spike detonated' };
           this.hud.announce(won ? 'ROUND WON' : 'ROUND LOST', reasonText[ev.reason] ?? '', won ? '#3dff9e' : '#ff5b5b', 3.5);
+          this.hud.addRoundResult(won);
           audio.play(won ? 'roundWin' : 'roundLose');
           audio.speak(won ? 'Round won' : 'Round lost');
         } else {
-          this.hud.announce(ev.text, '', '#f4ecd8', 2);
+          if (ev.sound !== 'roundStart') this.hud.announce(ev.text, '', '#f4ecd8', 2);
           if (ev.sound) audio.play(ev.sound);
           if (ev.sound === 'roundStart') audio.speak('Round start');
           if (ev.sound === 'defused') audio.speak('Spike defused');
@@ -742,6 +784,14 @@ export class ClientGame {
       }
       case 'sideSwap': this.hud.announce(ev.ot ? 'OVERTIME' : 'SWITCHING SIDES', ev.ot ? 'Win by two' : 'Second half', '#5dade2', 3); break;
       case 'buy': audio.play('buy'); break;
+      case 'ping': {
+        const kindText = ev.kind === 'enemy' ? 'Enemy spotted' : ev.kind === 'help' ? 'Need help' : 'Going here';
+        this.hud.markers.addPing({ id: ev.id, x: ev.x, y: ev.y, z: ev.z, until: performance.now() / 1000 + 4.5, by: this.nameOf(ev.id), kind: ev.kind });
+        this.hud.minimapPing(ev.x, ev.z, ev.kind);
+        audio.play(ev.kind === 'enemy' ? 'alert' : 'chat');
+        if (!ev.radio && ev.id !== this.myId) this.hud.chatLine(this.nameOf(ev.id), `${kindText}${ev.where ? ' — ' + ev.where : ''}`, 'team', this.teamOf(ev.id));
+        break;
+      }
       case 'chat': this.hud.chatLine(ev.name, ev.text, ev.team === this.me?.tm ? 'team' : 'all', this.teamOf(ev.id)); audio.play('chat'); break;
       case 'pickup': audio.play('pickup'); break;
     }
@@ -795,6 +845,7 @@ export class ClientGame {
   teamOf(id: number) { if (id === this.myId) return this.me?.tm ?? 0; return this.players.get(id)?.last.tm ?? 0; }
 
   rebuildRig(r: Remote, p: PlayerSnap) {
+    (r as any).enemy = undefined;
     if (r.rig) this.scene.remove(r.rig.root);
     r.rig = buildCharacter(p.ag);
     r.agent = p.ag;
@@ -989,15 +1040,32 @@ export class ClientGame {
         }
       }
     } else this.hud.setSpectating(null);
+    // camera feel: smoothed eye height (stairs/crouch), landing dip, view bob, strafe roll
+    let roll = 0;
+    if (me?.a) {
+      const target = camPos.y;
+      if (this.camY === null || Math.abs(target - this.camY) > 1.2 || (!this.ms.onGround && this.ms.vy < -1)) this.camY = target;
+      else this.camY += (target - this.camY) * Math.min(1, dt * 16);
+      this.camDip *= Math.exp(-dt * 9);
+      const sp = Math.hypot(this.ms.vx, this.ms.vz);
+      let bob = 0;
+      if (settings.viewBob && this.ms.onGround && sp > 1) { this.bobT += dt * sp * 1.8; bob = Math.sin(this.bobT * 2) * 0.016 * Math.min(1, sp / 6.75) * (1 - this.adsT); }
+      camPos.y = this.camY - this.camDip + bob;
+      const rx = Math.cos(this.yaw), rz = -Math.sin(this.yaw);
+      const lateral = this.ms.vx * rx + this.ms.vz * rz;
+      this.camRoll += (-lateral * 0.0035 * (settings.viewBob ? 1 : 0) - this.camRoll) * Math.min(1, dt * 8);
+      roll = this.camRoll;
+      this.fovKick += ((this.ms.dashT > 0 ? 8 : 0) - this.fovKick) * Math.min(1, dt * 10);
+    } else { this.camY = null; this.fovKick = 0; }
     // screen shake
     const sh = this.fx.shake;
     if (sh > 0) { camPos.x += (Math.random() - 0.5) * sh * 0.15; camPos.y += (Math.random() - 0.5) * sh * 0.15; camPitch += (Math.random() - 0.5) * sh * 0.02; }
     const dbg = (this as any).debugCam as { x: number; y: number; z: number; yaw: number; pitch: number } | undefined;
     if (dbg) { camPos = new THREE.Vector3(dbg.x, dbg.y, dbg.z); camYaw = dbg.yaw; camPitch = dbg.pitch; }
     this.camera.position.copy(camPos);
-    this.camera.rotation.set(camPitch, camYaw, 0, 'YXZ');
+    this.camera.rotation.set(camPitch, camYaw, dbg ? 0 : roll, 'YXZ');
     const zoom = 1 + (this.currentZoom() - 1) * this.adsT;
-    const fov = this.hfovToV(settings.fov) / zoom;
+    const fov = this.hfovToV(settings.fov + this.fovKick) / zoom;
     if (Math.abs(this.camera.fov - fov) > 0.01) { this.camera.fov = fov; this.camera.updateProjectionMatrix(); }
     this.camera.updateMatrixWorld();
     audio.setListener(camPos, dirFromAngles(camYaw, camPitch));
@@ -1021,7 +1089,7 @@ export class ClientGame {
     this.touch?.sync();
     // render
     this.renderer.clear();
-    this.renderer.render(this.scene, this.camera);
+    if (this.composer) this.composer.render(); else this.renderer.render(this.scene, this.camera);
     this.renderer.clearDepth();
     this.vmCamera.fov = 60;
     this.vmCamera.updateProjectionMatrix();

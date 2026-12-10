@@ -30,6 +30,7 @@ export type C2S =
   | { t: 'buy'; item: string }
   | { t: 'sell'; item: string }
   | { t: 'chat'; text: string }
+  | { t: 'mark'; x: number; y: number; z: number; k: 'go' | 'enemy' | 'help' }
   | { t: 'ping'; c: number; r?: number }
   | { t: 'practice'; cmd: 'bots' | 'clearBots' | 'credits' | 'reset' | 'heal' | 'abilities' | 'dummy' }
   | { t: 'returnLobby' };
@@ -100,7 +101,7 @@ export interface RoundSnap {
 }
 
 export interface GameEvent {
-  e: 'shot' | 'hit' | 'kill' | 'sound' | 'ability' | 'teleport' | 'round' | 'plant' | 'defuse' | 'detonate' | 'announce' | 'buy' | 'chat' | 'impact' | 'flash' | 'reveal' | 'damage' | 'heal' | 'revive' | 'matchEnd' | 'sideSwap' | 'pickup' | 'drop';
+  e: 'shot' | 'hit' | 'kill' | 'sound' | 'ability' | 'teleport' | 'round' | 'plant' | 'defuse' | 'detonate' | 'announce' | 'buy' | 'chat' | 'impact' | 'flash' | 'reveal' | 'damage' | 'heal' | 'revive' | 'matchEnd' | 'sideSwap' | 'pickup' | 'drop' | 'ping';
   [k: string]: any;
 }
 

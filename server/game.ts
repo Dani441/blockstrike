@@ -941,6 +941,7 @@ export class Game {
         overdrive: Math.max(0, viewer.overdriveEnd - this.time), speedMult: this.effectSpeedMult(viewer), boughtItems: viewer.boughtItems, canBuy: this.isBuyPhase() && (this.practice || this.inRect(viewer, SPAWN_RECTS[vt])),
         darts: viewer.darts, recoilP: viewer.gun.recoilP, recoilY: viewer.gun.recoilY, shots: viewer.gun.shots,
       };
+      (you as any).jb = viewer.ms.jumpBuf ?? 0; (you as any).cy = viewer.ms.coyote ?? 0; (you as any).lt = viewer.ms.landT ?? 0;
       (you as any).dashT = viewer.ms.dashT; (you as any).dashX = viewer.ms.dashX; (you as any).dashZ = viewer.ms.dashZ;
       (you as any).heldUlt = viewer.cur === 'ult';
     }

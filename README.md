@@ -1,5 +1,9 @@
 # BlockStrike
 
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/Dani441/blockstrike)
+
+**Play:** https://dani441.github.io/blockstrike/ (client on GitHub Pages) · server on Render, see [DEPLOY.md](DEPLOY.md)
+
 A browser-based 5v5 tactical FPS with blocky, Roblox-style graphics, built for private games with friends. It follows VALORANT's structure: round-based attack/defence, a buy phase and economy, spike plant and defuse, agents with abilities, and a blocky take on **Bind**, including its two one-way teleporters.
 
 - **Real multiplayer.** An authoritative Node.js server with WebSockets, private lobbies with room codes, client-side prediction, interpolation and lag compensation.
@@ -61,6 +65,7 @@ Phone and PC players can be in the same lobby.
 | B | Buy menu (left-click buy, right-click sell back this round) |
 | Tab | Scoreboard |
 | Y | Inspect weapon |
+| Z / middle mouse | Ping: mark a spot for your team, or call out the enemy under your crosshair |
 | Enter / T | All chat / Team chat |
 | Esc | Pause menu (settings, practice tools, leave) |
 
@@ -94,6 +99,14 @@ The settings cover mouse and ADS sensitivity, invert Y, FOV, graphics quality (l
 Flashes blind based on line of sight and where you're looking. Smokes block vision for players and bots and show a grey screen when you stand inside one. Mollies and fire deal damage over time, slows really slow, and reveals show up on the enemy team's minimap and bot knowledge. Walls block movement and bullets and can be shot down. Ultimate points come from kills, deaths, plants and defuses.
 
 **Bind (blocky edition):** Attacker and Defender Spawn, A Site, B Site, A Short (with cubby), A Lobby, Showers, A Tower/Heaven (raised, with stairs and a drop), Lamps/U-Hall, A CT, B Long, Garden, B Elbow, Hookah (window and door into B), B Short/Market, B Lobby, B Hall and Cave. There's no mid. The two **one-way teleporters** work as in the original: **A Short → B Short (outside Hookah)** and **B Long → outside A Bath (Showers)**. Each has a sound, a screen transition and a fixed exit facing, and bots route through them when that's shorter. Collision is solid boxes with step-up for stairs, and a test checks that every key spot is reachable.
+
+**Clear objectives:** an objective line under the score always tells you what to do right now (plant, escort, retake, defuse). Floating markers show both sites, the planted or dropped spike (with distance and timer, pinned to the screen edge when off-screen), the spike carrier, and pings. A round-start banner says ATTACK or DEFEND, the plant and defuse progress is a ring around the crosshair, and round-history pips sit under the score.
+
+**Teamwork:** pings (Z) put a marker on teammates' screens and minimaps. Bots call out enemies they spot in team chat, with a ping. The buy menu has **Quick Buy** (Full, Half, Eco, Rebuy last).
+
+**Feel:** jump buffering and coyote time, crisp counter-strafe stops, a short slowdown after landing (no bunny-hopping), and no speed gain from air-strafing. The camera smooths stairs and crouching, dips on landing, and adds subtle view bob and strafe tilt (can be turned off).
+
+**Graphics:** baked ambient-occlusion shading where geometry meets the ground, red outlines on enemies, blocky drifting clouds, bloom on High, and a vignette.
 
 **HUD & UI:** main, play, lobby, collection (3D agent and weapon viewer), settings, the in-game HUD (health, shields, ammo, abilities with charges, cooldowns and ultimate pips, credits, round timer, score, team portraits with health, killfeed, minimap, spike status, location callout), buy menu, scoreboard (K/D/A, credits, weapons, ult, ping), death screen with killer info, spectator camera, and a post-match screen with stats, MVP and duration.
 

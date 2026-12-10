@@ -25,6 +25,8 @@ export class TeamBrain {
   nextUpdate = 0;
   lastSiteResult: Record<SiteName, number> = { A: 0, B: 0 };
   fakeSwitched = false;
+  private calledOut = new Set<number>();
+  private lastCallout = 0;
 
   constructor(private g: Game, public team: Team) {}
 
@@ -34,6 +36,7 @@ export class TeamBrain {
     const g = this.g;
     this.assign.clear();
     this.smoked.clear();
+    this.calledOut.clear();
     this.executing = false; this.threat = null; this.retakeGo = false; this.saving = false; this.fakeSwitched = false;
     const r = Math.random();
     this.site = r < 0.5 ? 'A' : 'B';
@@ -72,6 +75,7 @@ export class TeamBrain {
     if (g.phase === 'buy') return;
     const me = this.team;
     const spotted = [...g.spottedBy[me]].map(id => g.byId(id)!).filter(Boolean);
+    this.radio(spotted);
     if (me === Team.Attack) {
       const alive = g.alivePlayers(me);
       if (!this.executing) {
@@ -131,6 +135,23 @@ export class TeamBrain {
         this.saving = g.phaseEnd - g.time < tNeed && atkAlive > 0;
       } else this.retakeGatherUntil = 0;
     }
+  }
+
+  /** Bots call out newly spotted enemies to their team (chat line + map ping) so humans get the info too. */
+  private radio(spotted: SPlayer[]) {
+    const g = this.g;
+    const fresh = spotted.filter(e => e.alive && !this.calledOut.has(e.id));
+    if (!fresh.length || g.time - this.lastCallout < 3.5) return;
+    const caller = g.alivePlayers(this.team).filter(p => p.isBot).find(p => fresh.some(e => g.world.lineOfSight(g.eye(p), g.eye(e))));
+    if (!caller) return;
+    for (const e of fresh) this.calledOut.add(e.id);
+    this.lastCallout = g.time;
+    const e = fresh[0];
+    const where = g.callout(e) || 'nearby';
+    const n = fresh.length;
+    const text = n > 1 ? `${n} enemies at ${where}!` : `Enemy at ${where}${e.hp < 50 ? ' — he\'s weak!' : ''}`;
+    g.emit({ e: 'chat', id: caller.id, name: caller.name, text, team: this.team, radio: true });
+    g.emit({ e: 'ping', id: caller.id, name: caller.name, x: e.ms.x, y: e.ms.y + 1, z: e.ms.z, kind: 'enemy', where, team: this.team, radio: true });
   }
 
   private nearSite(p: SPlayer, s: SiteName, r: number) {

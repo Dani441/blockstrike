@@ -31,7 +31,12 @@ export interface MoveState {
   jumpHeld: boolean;
   dashT: number;    // seconds of dash remaining
   dashX: number; dashZ: number;
+  jumpBuf?: number; // jump pressed recently (buffer, s)
+  coyote?: number;  // grace time after walking off a ledge (s)
+  landT?: number;   // post-landing slowdown remaining (s)
 }
+
+const JUMP_BUFFER = 0.12, COYOTE = 0.1, LAND_SLOW = 0.16, STOP_SPEED = 3.2;
 
 export const DASH_SPEED = 19;
 export const DASH_TIME = 0.22;
@@ -77,7 +82,12 @@ export function stepMove(world: CollisionWorld, s: MoveState, inp: InputFrame, d
   const wz = -cy * mz - sy * mx;
   let speed = RUN_SPEED * o.speedMult;
   if (inp.btn & BTN.WALK) speed *= WALK_MULT;
-  if (s.crouch > 0.5) speed *= CROUCH_MULT;
+  speed *= 1 - (1 - CROUCH_MULT) * s.crouch;          // smooth crouch slowdown
+  if ((s.landT ?? 0) > 0) { s.landT = Math.max(0, s.landT! - dt); speed *= 0.72; }
+  // jump buffer (press slightly before landing still jumps) + coyote time
+  const jumpEdge = (inp.btn & BTN.JUMP) !== 0 && !s.jumpHeld;
+  s.jumpBuf = jumpEdge ? JUMP_BUFFER : Math.max(0, (s.jumpBuf ?? 0) - dt);
+  s.coyote = s.onGround ? COYOTE : Math.max(0, (s.coyote ?? 0) - dt);
 
   if (s.dashT > 0) {
     s.dashT = Math.max(0, s.dashT - dt);
@@ -85,21 +95,24 @@ export function stepMove(world: CollisionWorld, s: MoveState, inp: InputFrame, d
     if (s.vy < 0) s.vy = 0;
     if (s.dashT === 0) { s.vx *= 0.35; s.vz *= 0.35; }
   } else if (s.onGround) {
-    // friction
+    // friction (with a stop-speed floor so releasing keys / counter-strafing stops crisply)
     const sp = Math.hypot(s.vx, s.vz);
     if (sp > 0) {
-      const drop = sp * FRICTION * dt;
+      const noInput = Math.abs(mx) < 0.05 && Math.abs(mz) < 0.05;
+      const drop = (noInput ? Math.max(sp, STOP_SPEED) : sp) * FRICTION * dt;
       const ns = Math.max(0, sp - drop);
       s.vx *= ns / sp; s.vz *= ns / sp;
     }
     accelerate(s, wx, wz, speed, GROUND_ACCEL * speed, dt);
-    const jump = (inp.btn & BTN.JUMP) !== 0;
-    if (jump && !s.jumpHeld && !o.frozen) {
-      s.vy = JUMP_VEL;
-      s.onGround = false;
-    }
   } else {
     accelerate(s, wx, wz, speed, AIR_ACCEL * speed, dt);
+    // no air-strafe speed gain beyond a small margin
+    const sp = Math.hypot(s.vx, s.vz), cap = Math.max(speed * 1.08, s.dashT > 0 ? 99 : 0);
+    if (sp > cap && cap > 0 && s.dashT <= 0) { s.vx *= cap / sp; s.vz *= cap / sp; }
+  }
+  if ((s.jumpBuf ?? 0) > 0 && (s.onGround || (s.coyote ?? 0) > 0) && s.vy <= 0.01 && !o.frozen && s.dashT <= 0) {
+    s.vy = JUMP_VEL * (s.crouch > 0.5 ? 0.95 : 1);
+    s.onGround = false; s.jumpBuf = 0; s.coyote = 0;
   }
   s.jumpHeld = (inp.btn & BTN.JUMP) !== 0;
 
@@ -107,8 +120,10 @@ export function stepMove(world: CollisionWorld, s: MoveState, inp: InputFrame, d
   if (s.vy < -40) s.vy = -40;
 
   const r = world.move(s, PLAYER_HALF_W, height, s.vx * dt, s.vy * dt, s.vz * dt, STEP_HEIGHT, s.onGround);
+  const wasAir = !s.onGround;
+  const fallV = s.vy;
   if (r.hitY) {
-    if (r.grounded) { s.onGround = true; s.vy = 0; }
+    if (r.grounded) { s.onGround = true; s.vy = 0; if (wasAir && fallV < -5) s.landT = LAND_SLOW; }
     if (r.ceiling && s.vy > 0) s.vy = 0;
   } else {
     // still grounded if something is right below (walking down steps)

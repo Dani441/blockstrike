@@ -6,6 +6,7 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import type { Quality } from '../settings';
 
 class GeoBuilder {
+  groundAO = 0.55;
   pos: number[] = []; nor: number[] = []; uv: number[] = []; col: number[] = [];
   /** Box with world-scaled UVs (texScale metres per texture repeat). fit=true maps each face to 0..1 */
   box(minX: number, minY: number, minZ: number, maxX: number, maxY: number, maxZ: number, texScale = 2, fit = false, color = [1, 1, 1], skipBottom = true, vRepeat = 1) {
@@ -38,7 +39,10 @@ class GeoBuilder {
           const vv = (n[1] !== 0 ? wz * -1 : wy) / texScale;
           this.uv.push(n[1] !== 0 ? wx / texScale : uu, vv);
         }
-        this.col.push(color[0], color[1], color[2]);
+        // baked ambient occlusion: darken vertices where geometry meets the ground
+        const vy = fc[1] + u[1] * a * hu + v[1] * b * hv;
+        const ao = minY <= 0.01 && vy <= 0.01 && n[1] === 0 ? this.groundAO : 1;
+        this.col.push(color[0] * ao, color[1] * ao, color[2] * ao);
       }
       this.idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
     }
@@ -108,7 +112,9 @@ export function buildWorld(scene: THREE.Scene, quality: Quality, renderer?: THRE
       case 'wall': {
         // sandstone base band + plaster upper, with a decorative tile trim
         const split = Math.min(maxY, Math.max(minY, 3.0));
-        if (split > minY) b('wall').box(minX, minY, minZ, maxX, split, maxZ, 2.5);
+        const band = Math.min(split, minY + 1.1);
+        if (band > minY) b('wall').box(minX, minY, minZ, maxX, band, maxZ, 2.5);
+        if (split > band) b('wall').box(minX, band, minZ, maxX, split, maxZ, 2.5);
         if (maxY > split) {
           const trimTop = Math.min(maxY, split + 0.35);
           b('tile').box(minX, split, minZ, maxX, trimTop, maxZ, 1.4);
@@ -137,12 +143,12 @@ export function buildWorld(scene: THREE.Scene, quality: Quality, renderer?: THRE
         break;
       }
       case 'cart': {
-        b('wood').box(minX, minY + 0.5, minZ, maxX, maxY - 0.6, maxZ, 1.5, false, [0.9, 0.75, 0.6]);
-        b('metal').box(minX + 0.1, maxY - 0.6, minZ + 0.1, maxX - 0.1, maxY, maxZ - 0.1, 1.5, false, hex(0x8e9ba6));
-        for (const [wx, wz] of [[minX + 0.5, minZ - 0.05], [maxX - 0.5, minZ - 0.05], [minX + 0.5, maxZ + 0.05], [maxX - 0.5, maxZ + 0.05]]) {
-          b('metal').box(wx - 0.35, minY, wz - 0.12, wx + 0.35, minY + 0.7, wz + 0.12, 1, true, hex(0x2c2c2c));
+        // market cart: wooden bed, canvas cover, chunky wheels
+        b('wood').box(minX, minY + 0.45, minZ, maxX, minY + 1.05, maxZ, 1.5, false, [0.95, 0.78, 0.6]);
+        b('fabric').box(minX + 0.05, minY + 1.05, minZ + 0.05, maxX - 0.05, maxY, maxZ - 0.05, 1.2, false, hex(0xc9a36a));
+        for (const [wx, wz] of [[minX + 0.6, minZ - 0.04], [maxX - 0.6, minZ - 0.04], [minX + 0.6, maxZ + 0.04], [maxX - 0.6, maxZ + 0.04]]) {
+          b('wood').box(wx - 0.3, minY, wz - 0.1, wx + 0.3, minY + 0.6, wz + 0.1, 0.6, true, hex(0x6e4b2a));
         }
-        b('wood').box(minX, minY, minZ + 0.2, maxX, minY + 0.5, maxZ - 0.2, 1.5, false, [0.5, 0.4, 0.3]);
         break;
       }
       case 'stall': b('wood').box(minX, minY, minZ, maxX, maxY, maxZ, 1.2, false, [0.95, 0.85, 0.7]); break;
@@ -296,6 +302,25 @@ export function buildWorld(scene: THREE.Scene, quality: Quality, renderer?: THRE
     const m = new THREE.Mesh(gb.geometry(), mats.plaster); m.matrixAutoUpdate = false; group.add(m);
   }
 
+  // ---- blocky clouds (drift slowly)
+  const clouds = new THREE.Group();
+  {
+    const cm = new THREE.MeshBasicMaterial({ color: 0xfbfaf6, transparent: true, opacity: 0.82, fog: false, depthWrite: false });
+    let seed = 7; const rr = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    for (let i = 0; i < 18; i++) {
+      const c = new THREE.Group();
+      const n = 3 + Math.floor(rr() * 4);
+      for (let k = 0; k < n; k++) {
+        const bx = new THREE.Mesh(new THREE.BoxGeometry(10 + rr() * 16, 3 + rr() * 3, 8 + rr() * 10), cm);
+        bx.position.set(k * 9 - n * 4, rr() * 2, (rr() - 0.5) * 8);
+        c.add(bx);
+      }
+      c.position.set(-150 + rr() * 400, 120 + rr() * 40, -150 + rr() * 400);
+      clouds.add(c);
+    }
+    scene.add(clouds);
+  }
+
   // ---- sky
   const sky = new THREE.Mesh(new THREE.SphereGeometry(400, 24, 16), new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false,
@@ -348,6 +373,6 @@ export function buildWorld(scene: THREE.Scene, quality: Quality, renderer?: THRE
   void PROPS; void WALL_H;
   return {
     group, sun, tpPlanes, lampLights, spawnBarriers, textures: T,
-    update(t: number) { tpMat.uniforms.t.value = t; for (let i = 0; i < lampLights.length; i++) lampLights[i].intensity = 5 + Math.sin(t * 7 + i * 2.3) * 0.4; },
+    update(t: number) { tpMat.uniforms.t.value = t; clouds.position.x = ((t * 1.2) % 300) - 60; for (let i = 0; i < lampLights.length; i++) lampLights[i].intensity = 5 + Math.sin(t * 7 + i * 2.3) * 0.4; },
   };
 }

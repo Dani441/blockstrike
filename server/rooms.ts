@@ -4,6 +4,7 @@ import { Team, TICK_RATE, type BotDifficulty } from '../shared/constants';
 import { AGENTS, AGENT_MAP } from '../shared/agents';
 import type { C2S, LobbyPlayer, LobbySettings, S2C } from '../shared/protocol';
 import { Game } from './game';
+import { calloutAt } from '../shared/map';
 import { SPlayer, type Conn } from './player';
 
 const BOT_NAMES = ['Rook', 'Pixel', 'Brick', 'Nugget', 'Cobalt', 'Mango', 'Sprocket', 'Biscuit', 'Gizmo', 'Turbo', 'Waffle', 'Comet', 'Noodle', 'Bolt', 'Pebble', 'Static'];
@@ -268,6 +269,16 @@ export class Room {
       case 'chat': {
         const text = String(msg.text).slice(0, 140);
         this.game.emit({ e: 'chat', id: sp.id, name: sp.name, text, team: this.game.side(sp) });
+        return;
+      }
+      case 'mark': {
+        const now = Date.now();
+        if (now - ((sp as any).lastMark ?? 0) < 600 || !sp.alive) return;
+        (sp as any).lastMark = now;
+        const x = +msg.x, y = +msg.y, z = +msg.z;
+        if (![x, y, z].every(Number.isFinite)) return;
+        const kind = ['go', 'enemy', 'help'].includes(msg.k) ? msg.k : 'go';
+        this.game.emit({ e: 'ping', id: sp.id, name: sp.name, x, y, z, kind, where: calloutAt(x, z), team: this.game.side(sp) });
         return;
       }
       case 'practice': {

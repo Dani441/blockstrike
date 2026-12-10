@@ -256,3 +256,28 @@ export function agentPortrait(agentId: string, size = 128): string {
     return '';
   }
 }
+
+
+/** Inverted-hull outline (enemy highlight). Adds a slightly larger back-face shell to every body part. */
+const outlineMats = new Map<number, THREE.MeshBasicMaterial>();
+export function setOutline(rig: CharacterRig, color: number | null) {
+  const prev = (rig as any)._outlines as THREE.Mesh[] | undefined;
+  if (prev) for (const o of prev) o.parent?.remove(o);
+  (rig as any)._outlines = [];
+  if (color === null) return;
+  let m = outlineMats.get(color);
+  if (!m) { m = new THREE.MeshBasicMaterial({ color, side: THREE.BackSide }); outlineMats.set(color, m); }
+  const list: THREE.Mesh[] = [];
+  for (const mesh of rig.meshes) {
+    const o = new THREE.Mesh(mesh.geometry, m);
+    o.position.copy(mesh.position); o.rotation.copy(mesh.rotation);
+    const g = mesh.geometry as THREE.BoxGeometry;
+    const p = g.parameters ?? { width: 0.4, height: 0.4, depth: 0.4 };
+    // constant ~3 cm shell regardless of part size
+    o.scale.set(mesh.scale.x * (1 + 0.06 / p.width), mesh.scale.y * (1 + 0.06 / p.height), mesh.scale.z * (1 + 0.06 / p.depth));
+    o.castShadow = false;
+    mesh.parent!.add(o);
+    list.push(o);
+  }
+  (rig as any)._outlines = list;
+}
