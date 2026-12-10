@@ -1,0 +1,35 @@
+{
+  "name": "blockstrike",
+  "version": "1.0.0",
+  "private": true,
+  "description": "BlockStrike - blocky browser tactical FPS with authoritative multiplayer",
+  "type": "module",
+  "scripts": {
+    "dev:server": "tsx watch server/index.ts",
+    "dev:client": "vite --config client/vite.config.ts",
+    "build:client": "vite build --config client/vite.config.ts",
+    "build:server": "esbuild server/index.ts --bundle --platform=node --format=esm --target=node20 --outfile=dist/server.js --packages=external",
+    "build": "npm run build:client && npm run build:server",
+    "start": "node dist/server.js",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "sim": "tsx scripts/sim-match.ts",
+    "test": "tsx scripts/objective-test.ts && tsx scripts/sim-match.ts easy swift",
+    "test:net": "tsx scripts/net-test.ts"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/three": "^0.170.0",
+    "@types/ws": "^8.5.13",
+    "esbuild": "^0.24.0",
+    "three": "^0.170.0",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2",
+    "vite": "^6.0.3"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
