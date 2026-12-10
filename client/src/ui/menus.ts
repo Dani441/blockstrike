@@ -13,6 +13,12 @@ import { openSettings } from './settings-panel';
 type LobbyMsg = Extract<S2C, { t: 'lobby' }>;
 const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 
+export function connText() {
+  if (net.connected) return '● Connected to game server';
+  if (net.misconfigured()) return '○ No game server configured — set BLOCKSTRIKE_SERVER in config.js (see DEPLOY.md)';
+  return '○ Connecting… (a sleeping free Render server can take up to a minute to wake)';
+}
+
 export class Menus {
   root: HTMLElement;
   lobby: LobbyMsg | null = null;
@@ -58,7 +64,7 @@ export class Menus {
           <button class="btn big" data-go="exit">EXIT</button>
         </div>
         <div class="join-box"><input class="code-input" maxlength="5" placeholder="ROOM CODE"><button class="btn" data-go="join">JOIN</button></div>
-        <div class="conn-status">${net.connected ? '● Connected' : '○ Offline — the game server is not reachable'}</div>
+        <div class="conn-status">${connText()}</div>
       </div>
       <div class="build-id">${BUILD_ID}</div>`;
     const nameInput = this.root.querySelector('.name-input') as HTMLInputElement;

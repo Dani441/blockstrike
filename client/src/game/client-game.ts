@@ -17,6 +17,7 @@ import { Effects, EntityVisuals } from './effects';
 import { buildCharacter, buildWeapon, setCharacterWeapon, animateCharacter, type CharacterRig } from './models';
 import { audio } from './audio';
 import type { Hud } from '../ui/hud';
+import { TouchControls, isTouchDevice } from '../ui/touch';
 
 interface Remote {
   id: number;
@@ -82,6 +83,9 @@ export class ClientGame {
   mouseTap = 0;
   oneShot: { slot?: number; ab?: number; drop?: boolean } = {};
   locked = false;
+  touchMode = false;
+  touch: TouchControls | null = null;
+  touchMove = { x: 0, z: 0 };
   uiBlocking = false;
   // viewmodel
   vmRoot = new THREE.Group();
@@ -139,6 +143,8 @@ export class ClientGame {
     const vl = new THREE.DirectionalLight(0xffffff, 1.6); vl.position.set(-1, 2, 1); this.vmScene.add(vl);
     this.vmScene.add(this.vmRoot);
     this.bindInput();
+    this.touchMode = isTouchDevice();
+    if (this.touchMode) this.touch = new TouchControls(container, this);
     window.addEventListener('resize', this.onResize);
     this.unsub = net.on(m => this.onMsg(m));
     audio.init();
@@ -183,11 +189,52 @@ export class ClientGame {
   preventCtx = (e: Event) => { if (this.locked) e.preventDefault(); };
   onBlur = () => { this.keys.clear(); this.mouseBtn = 0; };
   lock() {
+    if (this.touchMode) {
+      this.locked = true;
+      this.hud.showPause(false);
+      const de = document.documentElement as any;
+      if (!document.fullscreenElement && de.requestFullscreen) de.requestFullscreen({ navigationUI: 'hide' }).then(() => (screen.orientation as any)?.lock?.('landscape').catch(() => {})).catch(() => {});
+      return;
+    }
     const c = this.renderer.domElement as any;
     const plain = () => { try { const r2 = c.requestPointerLock(); if (r2?.catch) r2.catch(() => {}); } catch { /* needs a user gesture */ } };
     try { const r = c.requestPointerLock({ unadjustedMovement: true }); if (r?.catch) r.catch(plain); } catch { plain(); }
   }
-  unlock() { if (document.pointerLockElement) document.exitPointerLock(); }
+  unlock() { if (this.touchMode) { this.locked = false; this.mouseBtn = 0; this.touchMove.x = this.touchMove.z = 0; return; } if (document.pointerLockElement) document.exitPointerLock(); }
+
+  touchLook(dx: number, dy: number) {
+    if (!this.locked) return;
+    const zoom = this.currentZoom();
+    const sens = 0.0042 * settings.touchSensitivity * (zoom > 1 ? settings.adsSensitivity / zoom : 1);
+    this.yaw -= dx * sens;
+    this.pitch = clamp(this.pitch - dy * sens * (settings.invertY ? -1 : 1), -1.5, 1.5);
+    this.mouseDX += dx * 0.5; this.mouseDY += dy * 0.5;
+  }
+
+  /** Light touch aim assist: gently pulls toward a visible enemy close to the crosshair. */
+  private aimAssist() {
+    if (!this.touchMode || !settings.aimAssist || !this.me?.a) return;
+    const eye = this.eyePos();
+    let best: { dy: number; dp: number; e: number } | null = null;
+    for (const r of this.players.values()) {
+      const p = r.last;
+      if (!p.a || p.tm === this.me.tm || !p.vis) continue;
+      const tx = r.renderPos.x - eye.x, ty = r.renderPos.y + 1.2 - eye.y, tz = r.renderPos.z - eye.z;
+      const d = Math.hypot(tx, ty, tz);
+      if (d > 45 || d < 1) continue;
+      const ay = Math.atan2(-tx, -tz), ap = Math.atan2(ty, Math.hypot(tx, tz));
+      const dyw = wrapAngle(ay - this.yaw), dpt = ap - this.pitch;
+      const err = Math.hypot(dyw, dpt);
+      const cone = 0.09 + 0.5 / d;
+      if (err > cone) continue;
+      if (this.cw.raycast(eye, { x: tx / d, y: ty / d, z: tz / d }, d)) continue;
+      if (!best || err < best.e) best = { dy: dyw, dp: dpt, e: err };
+    }
+    if (best) {
+      const k = (this.mouseBtn & 1) ? 0.06 : 0.025;
+      this.yaw += best.dy * k; this.pitch += best.dp * k;
+    }
+  }
   onLockChange = () => {
     this.locked = document.pointerLockElement === this.renderer.domElement;
     if (!this.locked) { this.mouseBtn = 0; if (!this.uiBlocking) this.hud.showPause(true); }
@@ -428,6 +475,7 @@ export class ClientGame {
     const K = settings.keys;
     const active = (this.locked || this.hud.buyOpen) && !this.hud.chatOpen && alive;
     if (active) {
+      mx += this.touchMove.x; mz += this.touchMove.z;
       if (this.down(K.forward)) mz += 1;
       if (this.down(K.back)) mz -= 1;
       if (this.down(K.right)) mx += 1;
@@ -443,6 +491,7 @@ export class ClientGame {
       }
     }
     this.tapped.clear(); this.mouseTap = 0;
+    if (active) this.aimAssist();
     const f: InputFrame = { seq: ++this.seq, mx, mz, yaw: this.yaw, pitch: this.pitch, btn };
     if (this.oneShot.slot) f.slot = this.oneShot.slot;
     if (this.oneShot.ab) {
@@ -560,6 +609,7 @@ export class ClientGame {
       this.spectate = null;
       this.blindUntil = 0;
       this.hud.hideDeath();
+      this.touch?.reset();
       this.fx.particles = [];
       audio.stopSpikeTick(); this.spikeTicking = false;
       if (!this.practice) this.hud.announce(`ROUND ${this.round?.num}`, 'BUY PHASE', '#f4d03f');
@@ -968,6 +1018,7 @@ export class ClientGame {
     const w = WEAPONS[this.heldId()];
     this.scopeOverlay = this.ads && !!w?.ads?.scope && this.adsT > 0.6;
     this.hud.update(this, dt);
+    this.touch?.sync();
     // render
     this.renderer.clear();
     this.renderer.render(this.scene, this.camera);
@@ -983,6 +1034,7 @@ export class ClientGame {
     this.running = false;
     cancelAnimationFrame(this.raf);
     this.unbindInput();
+    this.touch?.destroy();
     window.removeEventListener('resize', this.onResize);
     this.unsub();
     this.unlock();

@@ -22,6 +22,9 @@ export interface Settings {
   sfxVolume: number;
   musicVolume: number;
   announcer: boolean;
+  touchControls: 'auto' | 'on' | 'off';
+  touchSensitivity: number;
+  aimAssist: boolean;
   crosshair: { color: string; thickness: number; length: number; gap: number; dot: boolean; outline: boolean; opacity: number };
   keys: Keybinds;
 }
@@ -55,6 +58,9 @@ const DEFAULTS: Settings = {
   sfxVolume: 0.9,
   musicVolume: 0.35,
   announcer: true,
+  touchControls: 'auto',
+  touchSensitivity: 1.0,
+  aimAssist: true,
   crosshair: { color: '#3dff9e', thickness: 2, length: 6, gap: 4, dot: false, outline: true, opacity: 1 },
   keys: { ...DEFAULT_KEYS },
 };
@@ -69,7 +75,10 @@ export function loadSettings(): Settings {
       return { ...DEFAULTS, ...s, crosshair: { ...DEFAULTS.crosshair, ...(s.crosshair || {}) }, keys: { ...DEFAULT_KEYS, ...(s.keys || {}) } };
     }
   } catch { /* ignore */ }
-  return structuredClone(DEFAULTS);
+  const d = structuredClone(DEFAULTS);
+  // first run on a phone/tablet: lighter graphics
+  if (typeof window !== 'undefined' && navigator.maxTouchPoints > 0 && matchMedia('(pointer: coarse)').matches) { d.quality = 'low'; d.renderScale = 0.8; d.fov = 90; }
+  return d;
 }
 
 export const settings: Settings = loadSettings();

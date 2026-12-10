@@ -22,7 +22,7 @@ const rooms = new RoomManager();
 
 const server = http.createServer((req, res) => {
   const url = new URL(req.url ?? '/', 'http://x');
-  if (url.pathname === '/health') { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ ok: true, build: BUILD_ID, rooms: rooms.rooms.size })); return; }
+  if (url.pathname === '/health') { res.writeHead(200, { 'content-type': 'application/json', 'access-control-allow-origin': '*' }); res.end(JSON.stringify({ ok: true, build: BUILD_ID, rooms: rooms.rooms.size })); return; }
   let file = path.normalize(path.join(STATIC, decodeURIComponent(url.pathname)));
   if (!file.startsWith(STATIC)) { res.writeHead(403); res.end(); return; }
   if (!fs.existsSync(file) || fs.statSync(file).isDirectory()) file = path.join(STATIC, 'index.html');

@@ -17,11 +17,26 @@ export class Net {
   connected = false;
   bytesIn = 0;
 
+  /** Server URL priority: ?server=… → config.js (window.BLOCKSTRIKE_SERVER) → build-time VITE_SERVER_URL → same host. */
   url() {
+    const q = new URLSearchParams(location.search).get('server');
+    const cfg = (window as any).BLOCKSTRIKE_SERVER as string | undefined;
     const env = (import.meta as any).env?.VITE_SERVER_URL as string | undefined;
-    if (env) return env;
+    let u = (q || cfg || env || '').trim();
+    if (u) {
+      if (u.startsWith('https://')) u = 'wss://' + u.slice(8);
+      if (u.startsWith('http://')) u = 'ws://' + u.slice(7);
+      if (!/^wss?:\/\//.test(u)) u = 'wss://' + u;
+      if (!/\/ws\/?$/.test(u)) u = u.replace(/\/$/, '') + '/ws';
+      return u;
+    }
     const proto = location.protocol === 'https:' ? 'wss' : 'ws';
     return `${proto}://${location.host}/ws`;
+  }
+  /** True when served from a static host (e.g. GitHub Pages) without a configured game server. */
+  misconfigured() {
+    const cfg = (window as any).BLOCKSTRIKE_SERVER || new URLSearchParams(location.search).get('server') || (import.meta as any).env?.VITE_SERVER_URL;
+    return !cfg && /github\.io$/.test(location.hostname);
   }
 
   connect(name: string) {

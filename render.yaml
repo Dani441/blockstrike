@@ -1,13 +1,17 @@
-# One-click Render deploy (free plan). Render → New → Blueprint → pick this repo.
+# Render Blueprint for the BlockStrike game server (free plan).
+# Render → New → Blueprint → select this GitHub repo. Auto-deploys on every push to main.
+# The service also serves a copy of the client at its own URL (handy for testing),
+# but the main front-end is GitHub Pages (see .github/workflows/pages.yml).
 services:
   - type: web
     name: blockstrike
     runtime: node
     plan: free
+    region: frankfurt   # closest Render region to Qatar; change if your friends are elsewhere
     buildCommand: npm ci --include=dev && npm run build
     startCommand: npm start
     healthCheckPath: /health
     autoDeploy: true
     envVars:
       - key: NODE_VERSION
-        value: 22
+        value: "22"

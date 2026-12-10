@@ -461,11 +461,11 @@ export class Hud {
     }).join('');
     const loadout = `<div class="bm-load"><div>PRIMARY <b>${you.slots.primary ? WEAPONS[you.slots.primary].name : '—'}</b></div><div>SIDEARM <b>${you.slots.secondary ? WEAPONS[you.slots.secondary].name : '—'}</b></div><div>SHIELD <b>${you.shieldType === 2 ? 'Heavy' : you.shieldType === 1 ? 'Light' : '—'}</b></div></div>`;
     const el = $(this.root, '.buy-menu');
-    el.innerHTML = `<div class="bm-head"><div class="bm-title">BUY MENU</div><div class="bm-credits">¤ ${cr}</div><div class="bm-hint">Left-click buy · Right-click sell (this round) · ${keyLabel(settings.keys.buy)}/Esc close</div></div>
+    el.innerHTML = `<div class="bm-head"><div class="bm-title">BUY MENU</div><div class="bm-credits">¤ ${cr}</div><div class="bm-hint">Left-click buy · Right-click / long-press sell (this round) · ${keyLabel(settings.keys.buy)}/Esc close</div><button class="btn small bm-close" data-close>CLOSE ✕</button></div>
       <div class="bm-grid">${cats}<div class="bm-col"><div class="bm-cat">⛨ SHIELDS</div>${shield('light')}${shield('heavy')}<div class="bm-cat" style="margin-top:14px">✦ ABILITIES</div>${abil}${loadout}</div></div>`;
     if (!el.dataset.bound) {
       el.dataset.bound = '1';
-      el.addEventListener('click', (e) => { const n = (e.target as HTMLElement).closest<HTMLElement>('[data-item]'); if (n?.dataset.item) net.send({ t: 'buy', item: n.dataset.item }); });
+      el.addEventListener('click', (e) => { if ((e.target as HTMLElement).closest('[data-close]')) { this.toggleBuy(false); if (this.game) { this.game.uiBlocking = false; this.game.lock(); } return; } const n = (e.target as HTMLElement).closest<HTMLElement>('[data-item]'); if (n?.dataset.item) net.send({ t: 'buy', item: n.dataset.item }); });
       el.addEventListener('contextmenu', (e) => { e.preventDefault(); const n = (e.target as HTMLElement).closest<HTMLElement>('[data-item]'); if (n?.dataset.item) net.send({ t: 'sell', item: n.dataset.item }); });
     }
   }
@@ -501,8 +501,8 @@ export class Hud {
     const el = $(this.root, '.pause');
     if (!open || this.buyOpen || this.chatOpen || !this.game) { el.style.display = 'none'; return; }
     const practice = this.game.practice;
-    el.innerHTML = `<div class="pause-card"><div class="pause-title">${first ? 'READY?' : 'PAUSED'}</div><div class="pause-sub">${first ? 'Click below to lock your mouse and play. WASD move · Mouse aim/shoot · B buy · 4-7 abilities · E plant/defuse · Tab scores.' : 'The match keeps running — click Resume to return.'}</div>
-      <button class="btn primary" data-a="resume">${first ? 'CLICK TO PLAY' : 'RESUME'}</button>
+    el.innerHTML = `<div class="pause-card"><div class="pause-title">${first ? 'READY?' : 'PAUSED'}</div><div class="pause-sub">${first ? (document.body.classList.contains('touch') ? 'Left thumb: move stick · Right thumb: drag to look · ◎ fire (drag while firing to aim) · tap ability icons to cast · tap the weapon box to switch · hold E to plant/defuse.' : 'Click below to lock your mouse and play. WASD move · Mouse aim/shoot · B buy · 4-7 abilities · E plant/defuse · Tab scores.') : 'The match keeps running — tap Resume to return.'}</div>
+      <button class="btn primary" data-a="resume">${first ? (document.body.classList.contains('touch') ? 'TAP TO PLAY' : 'CLICK TO PLAY') : 'RESUME'}</button>
       ${practice ? `<div class="practice-tools"><div class="pt-title">PRACTICE TOOLS</div>
         <button class="btn" data-p="bots">+3 Enemy Bots</button><button class="btn" data-p="dummy">+ Target Dummy</button><button class="btn" data-p="clearBots">Clear Bots</button>
         <button class="btn" data-p="credits">Max Credits</button><button class="btn" data-p="abilities">Refill Abilities</button><button class="btn" data-p="heal">Heal + Shield</button><button class="btn" data-p="reset">Reset Position / Spike</button></div>` : ''}
@@ -522,7 +522,9 @@ export class Hud {
   }
 
   // ---------------------------------------------------------------- post match
+  postOpen = false;
   showPostMatch(m: Extract<S2C, { t: 'end' }>, myId: number) {
+    this.postOpen = true;
     const el = $(this.root, '.postmatch');
     const me = m.stats.find(s => s.id === myId);
     const mySquad = me?.team ?? 0;

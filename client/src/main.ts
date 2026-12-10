@@ -2,7 +2,7 @@
 import './style.css';
 import { net } from './net';
 import { settings, onSettings } from './settings';
-import { Menus } from './ui/menus';
+import { Menus, connText } from './ui/menus';
 import { Hud } from './ui/hud';
 import { ClientGame } from './game/client-game';
 import { openSettings } from './ui/settings-panel';
@@ -35,8 +35,9 @@ function endMatchView() {
 }
 
 net.onStatus(s => {
-  if (s === 'open') { if (menus.screen === 'main' || menus.screen === 'connecting') menus.show('main'); }
-  if (s === 'closed' && menus.screen === 'main') menus.show('main');
+  if (s === 'open' && menus.screen === 'connecting') menus.show('main');
+  const el = document.querySelector('.conn-status');
+  if (el) el.textContent = connText();
 });
 
 net.on((m) => {

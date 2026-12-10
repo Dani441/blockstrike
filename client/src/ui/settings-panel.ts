@@ -20,6 +20,9 @@ export function openSettings(parent: HTMLElement, onClose: () => void) {
       ${check('invertY', 'Invert mouse Y', s.invertY)}
       ${slider('fov', 'Field of view (horizontal)', s.fov, 70, 120, 1, x => x + '°')}
       ${check('showFps', 'Show FPS / ping', s.showFps)}
+      <div class="set-row"><span>Touch controls</span><div class="seg">${['auto', 'on', 'off'].map(q => `<button class="btn small ${s.touchControls === q ? 'primary' : ''}" data-tc="${q}">${q.toUpperCase()}</button>`).join('')}</div></div>
+      ${slider('touchSensitivity', 'Touch look sensitivity', s.touchSensitivity, 0.2, 3, 0.05, x => x.toFixed(2))}
+      ${check('aimAssist', 'Touch aim assist (light)', s.aimAssist)}
       <div class="set-row"><span>Fullscreen</span><button class="btn small" data-act="fullscreen">${document.fullscreenElement ? 'EXIT FULLSCREEN' : 'GO FULLSCREEN'}</button></div>`;
     if (tab === 'graphics') body = `
       <div class="set-row"><span>Graphics quality</span><div class="seg">${['low', 'medium', 'high'].map(q => `<button class="btn small ${s.quality === q ? 'primary' : ''}" data-q="${q}">${q.toUpperCase()}</button>`).join('')}</div></div>
@@ -71,6 +74,7 @@ export function openSettings(parent: HTMLElement, onClose: () => void) {
       if (a === 'reset') { resetSettings(); render(); }
       if (a === 'fullscreen') { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(() => {}); setTimeout(render, 300); }
     });
+    el.querySelectorAll<HTMLElement>('[data-tc]').forEach(b => b.onclick = () => { settings.touchControls = b.dataset.tc as any; saveSettings(); render(); });
     el.querySelectorAll<HTMLElement>('[data-q]').forEach(b => b.onclick = () => { settings.quality = b.dataset.q as any; saveSettings(); render(); });
     el.querySelectorAll<HTMLInputElement>('input[data-k]').forEach(inp => {
       inp.oninput = () => {

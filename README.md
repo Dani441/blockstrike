@@ -29,6 +29,18 @@ Open **http://localhost:8080**. Friends on the same Wi-Fi/LAN can open `http://<
 
 Bots are replaced by joining humans, even mid-match, and a human who disconnects can rejoin the same slot within 2 minutes (just reload the page). The host's lobby settings control the number of bots, their difficulty, bot filling, bot replacement, rounds to win (Custom) and friendly fire.
 
+### Phones & tablets
+Touch controls switch on automatically on touch devices. To force them on or off, go to **Settings → General → Touch controls**.
+
+- **Moving and looking:** the left thumb drags a floating joystick, and the right thumb drags anywhere to look.
+- **Buttons:** ◎ fires. You can keep dragging while firing to aim, and there's a second fire button on the left for thumb-and-finger play. There are also AIM (toggle), jump, crouch (toggle), reload, and **E** (hold to plant or defuse, tap to pick up).
+- **HUD taps:** tap the ability icons to cast them, and tap the weapon box to cycle weapons.
+- **Bottom bar:** BUY, TAB (scoreboard), DROP, WALK and Pause.
+- **Aim assist and sensitivity:** a light aim assist (it can be turned off) gently pulls toward visible enemies near the crosshair. Touch look sensitivity has its own setting.
+- **Other details:** the game goes fullscreen and asks for landscape. Phones default to Low graphics at 80% render scale.
+
+Phone and PC players can be in the same lobby.
+
 ### Practice
 **PRACTICE** from the main menu drops you alone into Bind with 9000 credits, unlimited buy time, respawns and every ability ready. Press **Esc** for practice tools: add enemy bots, add a target dummy, refill credits, abilities or health, and reset your position and the spike.
 
@@ -91,7 +103,14 @@ Flashes blind based on line of sight and where you're looking. Smokes block visi
 
 ---
 
-## Hosting online (free) — Render
+## Hosting online (free) — GitHub Pages + Render
+
+**See [DEPLOY.md](DEPLOY.md) for the step-by-step guide.** In short:
+- GitHub Pages hosts the client, through `.github/workflows/pages.yml`.
+- Render hosts the game server, through `render.yaml`.
+- Set the server URL in `client/public/config.js`.
+
+### Render only (server and client on one URL)
 
 1. Push this folder to a GitHub repository.
 2. On **render.com**, choose **New → Blueprint** and select the repo. `render.yaml` sets everything up: the build command, start command, `/health` check and auto-deploy on every push to `main`.
@@ -143,6 +162,6 @@ client/   Three.js browser client (TypeScript, Vite)
 ### Honest notes / limitations
 - Bind here is an original blocky interpretation. It keeps the layout, routes, callouts and teleporter connections, but the geometry and art are not copied, and proportions are approximate.
 - Agents, models, textures and sounds are original. Weapon names and stats follow the reference game's arsenal, as requested.
-- Desktop browsers only (mouse and keyboard, pointer lock). No touch controls.
+- Touch controls were tested in an emulated phone browser, not yet on a real device. iOS Safari doesn't allow true fullscreen for web pages, so use Add to Home Screen for a fullscreen app.
 - Snapshots include all player positions to keep rendering smooth, which suits private games among friends. Competitive anti-cheat isn't a goal of this project.
 - Bots are strong but beatable. In headless 10-bot matches, attackers win somewhat more often than defenders.

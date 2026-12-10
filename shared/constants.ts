@@ -1,4 +1,4 @@
-export const BUILD_ID = 'bs-1.0.0';
+export const BUILD_ID = 'bs-1.1.0-mobile';
 
 export const TICK_RATE = 30;              // server world ticks / second
 export const INPUT_RATE = 60;             // fixed movement sub-steps / second (client & server)
